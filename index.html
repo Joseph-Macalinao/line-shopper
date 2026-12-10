@@ -71,7 +71,6 @@ async function api(path, params = {}) {
 
 async function loadSports() {
   if (!$('key').value.trim()) return;
-  localStorage.setItem('oddsKey', $('key').value.trim());
   try {
     const { data } = await api('/sports'); // free: doesn't use quota
     $('sport').innerHTML = data.filter(s => !s.has_outrights)
@@ -175,6 +174,8 @@ $('out').addEventListener('click', e => {
   if (b?.dataset.props) loadProps(b.dataset.props);
   if (b?.dataset.analyze) analyze(b);
 });
+// Save on every keystroke/paste: 'change' only fires on blur, so paste-then-reload lost the key.
+$('key').addEventListener('input', () => localStorage.setItem('oddsKey', $('key').value.trim()));
 $('key').addEventListener('change', loadSports);
 $('go').addEventListener('click', loadOdds);
 loadSports();
