@@ -3,45 +3,139 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a0e16">
 <title>Line Shopper</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 960px; margin: auto; padding: 1rem; background: #111; color: #eee; }
-  input, select, button { font: inherit; padding: .4rem; margin: .2rem 0; background: #222; color: #eee; border: 1px solid #444; border-radius: 4px; }
-  button { cursor: pointer; background: #2563eb; border: 0; }
-  button.small { padding: .15rem .5rem; font-size: .8rem; background: #374151; }
-  .game { border: 1px solid #333; border-radius: 6px; padding: .6rem; margin: .8rem 0; }
-  .game h3 { margin: 0 0 .4rem; font-size: 1rem; }
-  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-  td, th { text-align: left; padding: .25rem .4rem; border-top: 1px solid #2a2a2a; vertical-align: top; }
-  .best { color: #4ade80; font-weight: bold; }
-  .pos { color: #4ade80; font-weight: bold; }
-  .neg { color: #f87171; }
-  .others, .muted { color: #999; }
-  .others { font-size: .8rem; }
-  .arb { background: #14532d; padding: .3rem .5rem; border-radius: 4px; margin-bottom: .4rem; }
-  .props { margin-top: .6rem; }
-  .analysis td { background: #1a1a1a; font-size: .85rem; }
+  :root {
+    --bg: #0a0e16; --panel: #111827; --panel2: #0d1320; --line: #1e293b; --line2: #273449;
+    --text: #e6ebf2; --muted: #8391a7; --green: #22c55e; --green-bg: rgba(34,197,94,.12);
+    --red: #f05252; --red-bg: rgba(240,82,82,.12); --gold: #f5b544; --blue: #3b82f6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: radial-gradient(1200px 500px at 50% -200px, #14213a 0%, var(--bg) 70%) fixed; color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
+  .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
+    padding: .7rem 1.2rem; background: rgba(10,14,22,.85); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  .brand { font-weight: 800; font-size: 1.15rem; letter-spacing: -.02em; display: flex; align-items: center; gap: .55rem; }
+  .brand span { color: var(--green); }
+  .logo { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; font-size: .8rem;
+    background: linear-gradient(135deg, var(--green), #15803d); color: #04130a; }
+  .pill { font-size: .78rem; color: var(--muted); background: var(--panel); border: 1px solid var(--line); padding: .25rem .7rem; border-radius: 99px; }
+  .pill:empty { display: none; }
+  .pill::before { content: "●"; color: var(--green); margin-right: .4rem; }
+  main { max-width: 1040px; margin: auto; padding: 1.2rem; }
+
+  .controls { display: grid; grid-template-columns: 2fr 1fr 2.2fr 1.2fr auto; gap: .8rem; align-items: end;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 1rem; }
+  .f { display: flex; flex-direction: column; gap: .3rem; font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); min-width: 0; }
+  input, select { font: inherit; font-size: .9rem; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--text);
+    background: var(--panel2); border: 1px solid var(--line2); border-radius: 8px; padding: .55rem .65rem; width: 100%; }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 8px; color: #fff; }
+  .primary { background: var(--green); color: #04130a; font-weight: 800; padding: .6rem 1.3rem; }
+  .primary:hover { filter: brightness(1.1); }
+  .ghost { background: var(--panel2); border: 1px solid var(--line2); color: var(--text); font-size: .8rem; font-weight: 600; padding: .4rem .8rem; }
+  .ghost:hover { border-color: var(--green); color: var(--green); }
+  .ghost:disabled { opacity: .45; cursor: default; border-color: var(--line2); color: var(--text); }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 1.2rem; margin: .9rem .2rem 0; font-size: .78rem; color: var(--muted); }
+  .legend b { color: var(--text); font-weight: 600; }
+  .empty { text-align: center; color: var(--muted); padding: 3rem 1rem; border: 1px dashed var(--line2); border-radius: 12px; margin-top: 1.2rem; }
+
+  .game { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-top: 1rem; overflow: hidden; }
+  .ghead { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .8rem 1rem; border-bottom: 1px solid var(--line);
+    background: linear-gradient(90deg, #162036, var(--panel)); }
+  .teams { font-weight: 700; font-size: 1.02rem; }
+  .teams .at { color: var(--muted); font-weight: 500; margin: 0 .35rem; }
+  .when { font-size: .75rem; color: var(--muted); white-space: nowrap; background: var(--panel2); border: 1px solid var(--line); padding: .2rem .6rem; border-radius: 99px; }
+  .arb { margin: .8rem 1rem 0; padding: .55rem .8rem; border-radius: 8px; background: rgba(245,181,68,.12); border: 1px solid rgba(245,181,68,.4); color: var(--gold); font-weight: 600; }
+
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: .66rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: .6rem .8rem .35rem; }
+  td { padding: .55rem .8rem; border-top: 1px solid var(--line); vertical-align: middle; }
+  tr.plus td:first-child { box-shadow: inset 3px 0 0 var(--green); }
+  .bet { font-weight: 600; }
+  .pt { color: var(--muted); font-weight: 500; margin-left: .3rem; }
+
+  .chip { display: inline-flex; flex-direction: column; align-items: center; min-width: 78px; padding: .3rem .55rem; border-radius: 8px;
+    background: var(--panel2); border: 1px solid var(--line2); line-height: 1.2; }
+  .chip b { font-size: .98rem; }
+  .chip small { font-size: .66rem; color: var(--muted); white-space: nowrap; }
+  .chip.best { border-color: rgba(34,197,94,.55); background: var(--green-bg); }
+  .chip.best b { color: var(--green); }
+  .badge { display: inline-block; font-size: .78rem; font-weight: 700; padding: .15rem .5rem; border-radius: 6px; }
+  .badge.pos { background: var(--green-bg); color: var(--green); }
+  .badge.neg { background: var(--red-bg); color: var(--red); }
+  .fair small { color: var(--muted); margin-left: .25rem; }
+  .others { display: flex; flex-wrap: wrap; gap: .3rem; }
+  .others span { font-size: .72rem; color: var(--muted); background: var(--panel2); border: 1px solid var(--line); padding: .1rem .45rem; border-radius: 5px; white-space: nowrap; }
+  .others span b { color: var(--text); font-weight: 600; margin-left: .25rem; }
+  .muted { color: var(--muted); }
+  .pos { color: var(--green); } .neg { color: var(--red); }
+
+  .props { border-top: 1px solid var(--line); padding: .8rem 1rem; background: var(--panel2); }
+  .propbar { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+  .propbar select { width: auto; }
+  .propbar .cost { font-size: .72rem; color: var(--muted); }
+  .props table { margin-top: .7rem; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .team-h th { background: #162036; color: var(--text); font-size: .74rem; padding: .55rem .8rem; border-top: 1px solid var(--line); }
+  .team-h th span { color: var(--muted); font-weight: 500; text-transform: none; letter-spacing: 0; margin-left: .4rem; }
+  .side { display: flex; align-items: center; gap: .45rem; }
+
+  .analysis td { background: #0c1220; padding: .8rem; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: .6rem .7rem; }
+  .tl { font-size: .64rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .tv { font-size: 1.35rem; font-weight: 800; margin: .1rem 0; }
+  .tv span { font-size: .72rem; font-weight: 500; color: var(--muted); }
+  .hit { font-size: .78rem; font-weight: 600; }
+  .bar { position: relative; height: 6px; border-radius: 3px; background: var(--line2); margin-top: .45rem; }
+  .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--muted); }
+  .bar i.pos { background: var(--green); } .bar i.neg { background: var(--red); }
+  .bar s { position: absolute; top: -3px; width: 2px; height: 12px; background: var(--text); }
+  .form { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin-top: .6rem; font-size: .72rem; color: var(--muted); }
+  .form .lbl { width: 100%; }
+  .g { min-width: 30px; text-align: center; padding: .12rem .3rem; border-radius: 5px; font-weight: 700; font-size: .74rem; }
+  .g.o { background: var(--green-bg); color: var(--green); } .g.u { background: var(--red-bg); color: var(--red); }
+  .note { font-size: .72rem; color: var(--muted); margin-top: .6rem; }
+  .err { color: var(--red); }
+
+  @media (max-width: 760px) {
+    .controls { grid-template-columns: 1fr 1fr; }
+    .controls .wide { grid-column: 1 / -1; }
+    .tiles { grid-template-columns: 1fr; }
+    .ob { display: none; }
+    main { padding: .8rem; }
+  }
 </style>
 </head>
 <body>
-<h1>Line Shopper</h1>
-<p>
-  <label>API key <input id="key" type="password" placeholder="the-odds-api.com key" size="34"></label>
-  <label>Region <select id="region">
-    <option value="us">US</option><option value="us2">US (more books)</option>
-    <option value="uk">UK</option><option value="eu">EU</option><option value="au">AU</option>
-  </select></label>
-</p>
-<p>
-  <label>Sport <select id="sport"><option value="">Enter key to load sports</option></select></label>
-  <label>Market <select id="market">
-    <option value="h2h">Moneyline</option><option value="spreads">Spread</option><option value="totals">Total</option>
-  </select></label>
-  <button id="go">Get odds</button>
-</p>
-<p id="status" class="muted"></p>
-<p class="muted" style="font-size:.8rem">Fair = average no-vig price across books. EV = expected profit per $1 at the best price if the fair price is right. Positive EV is shown in green.</p>
-<div id="out"></div>
+<header class="top">
+  <div class="brand"><div class="logo">LS</div>Line<span>Shopper</span></div>
+  <div id="status" class="pill" aria-live="polite"></div>
+</header>
+<main>
+  <section class="controls">
+    <label class="f wide">API key <input id="key" type="password" placeholder="the-odds-api.com key" autocomplete="off"></label>
+    <label class="f">Region <select id="region">
+      <option value="us">US</option><option value="us2">US (more books)</option>
+      <option value="uk">UK</option><option value="eu">EU</option><option value="au">AU</option>
+    </select></label>
+    <label class="f wide">Sport <select id="sport"><option value="">Enter key to load sports</option></select></label>
+    <label class="f">Market <select id="market">
+      <option value="h2h">Moneyline</option><option value="spreads">Spread</option><option value="totals">Total</option>
+    </select></label>
+    <button id="go" class="primary">Get odds</button>
+  </section>
+  <div class="legend">
+    <div><b>Best</b> top price across books</div>
+    <div><b>Fair</b> avg no-vig price</div>
+    <div><b>EV</b> expected profit per $1 at the best price</div>
+    <div><b class="pos">Green</b> = +EV</div>
+  </div>
+  <div id="out"><div class="empty">Pick a sport and market, then hit <b>Get odds</b>.</div></div>
+</main>
 
 <script type="module">
 import { bestLines, arbMargin, fmt, toAmerican } from './odds.js';
@@ -52,8 +146,10 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const status = t => ($('status').textContent = t);
 const pct = p => `${(p * 100).toFixed(1)}%`;
-const evTag = ev => (ev == null ? '<span class="muted">—</span>' : `<span class="${ev > 0 ? 'pos' : 'neg'}">${ev > 0 ? '+' : ''}${(ev * 100).toFixed(1)}%</span>`);
-const fairTag = p => (p == null ? '<span class="muted">—</span>' : `${fmt(toAmerican(p))} <span class="muted">(${pct(p)})</span>`);
+const dash = '<span class="muted">—</span>';
+const evTag = ev => (ev == null ? dash : `<span class="badge ${ev > 0 ? 'pos' : 'neg'}">${ev > 0 ? '+' : ''}${(ev * 100).toFixed(1)}%</span>`);
+const fairTag = p => (p == null ? dash : `<span class="fair">${fmt(toAmerican(p))}<small>${pct(p)}</small></span>`);
+const chip = l => `<div class="chip best"><b>${fmt(l.price)}</b><small>${esc(l.book)}</small></div>`;
 const events = new Map(); // event id -> event, for props and analysis
 
 $('key').value = localStorage.getItem('oddsKey') || '';
@@ -88,10 +184,10 @@ async function loadOdds() {
   status('Loading…');
   try {
     const { data, left } = await api(`/sports/${sport}/odds`, { regions: region, markets: market, oddsFormat: 'american' });
-    status(`${data.length} games · ${left ?? '?'} requests left this month`);
+    status(`${data.length} games · ${left ?? '?'} requests left`);
     events.clear();
     data.forEach(ev => events.set(ev.id, ev));
-    $('out').innerHTML = data.map(ev => renderGame(ev, market)).join('') || '<p>No games listed right now.</p>';
+    $('out').innerHTML = data.map(ev => renderGame(ev, market)).join('') || '<div class="empty">No games listed right now.</div>';
   } catch (e) { status(e.message); }
 }
 
@@ -101,22 +197,21 @@ function renderGame(ev, market) {
   const arb = market === 'h2h' ? arbMargin(lines) : -1;
   const when = new Date(ev.commence_time).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const props = PROPS[ev.sport_key];
-  return `<div class="game">
-    <h3>${esc(ev.away_team)} @ ${esc(ev.home_team)} <span class="muted">· ${when}</span></h3>
-    ${arb > 0 ? `<div class="arb">Arbitrage: betting every side at its best price locks in ${(arb * 100).toFixed(2)}%</div>` : ''}
-    <table><tr><th>Bet</th><th>Best</th><th>Book</th><th>Fair</th><th>EV</th><th>Other books</th></tr>
-    ${lines.map(l => `<tr>
-      <td>${esc(l.name)}${l.point != null ? ' ' + (l.point > 0 ? '+' : '') + l.point : ''}</td>
-      <td class="best">${fmt(l.price)}</td><td>${esc(l.book)}</td>
-      <td>${fairTag(l.fair)}</td><td>${evTag(l.ev)}</td>
-      <td class="others">${l.all.slice(1).map(o => `${esc(o.book)} ${fmt(o.price)}`).join(' · ')}</td>
+  return `<article class="game">
+    <div class="ghead"><div class="teams">${esc(ev.away_team)}<span class="at">@</span>${esc(ev.home_team)}</div><div class="when">${when}</div></div>
+    ${arb > 0 ? `<div class="arb">⚡ Arbitrage: betting every side at its best price locks in ${(arb * 100).toFixed(2)}%</div>` : ''}
+    <div class="scroll"><table><tr><th>Bet</th><th>Best</th><th>Fair</th><th>EV</th><th class="ob">Other books</th></tr>
+    ${lines.map(l => `<tr class="${l.ev > 0 ? 'plus' : ''}">
+      <td class="bet">${esc(l.name)}${l.point != null ? `<span class="pt">${l.point > 0 ? '+' : ''}${l.point}</span>` : ''}</td>
+      <td>${chip(l)}</td><td>${fairTag(l.fair)}</td><td>${evTag(l.ev)}</td>
+      <td class="ob"><div class="others">${l.all.slice(1).map(o => `<span>${esc(o.book)}<b>${fmt(o.price)}</b></span>`).join('')}</div></td>
     </tr>`).join('')}
-    </table>
-    ${props ? `<div class="props">
-      <select id="pm-${esc(ev.id)}">${Object.entries(props.markets).map(([k, [label]]) => `<option value="${k}">${label}</option>`).join('')}</select>
-      <button class="small" data-props="${esc(ev.id)}">Load player props (1 request)</button>
+    </table></div>
+    ${props ? `<div class="props"><div class="propbar">
+      <select id="pm-${esc(ev.id)}" aria-label="Prop market">${Object.entries(props.markets).map(([k, [label]]) => `<option value="${k}">${label}</option>`).join('')}</select>
+      <button class="ghost" data-props="${esc(ev.id)}">Load player props</button><span class="cost">1 request · top 3 per team auto-analyzed</span></div>
       <div id="pp-${esc(ev.id)}"></div></div>` : ''}
-  </div>`;
+  </article>`;
 }
 
 const espnPlayers = new Map(); // odds-feed player name -> ESPN {id, team} or null
@@ -127,37 +222,39 @@ async function loadProps(id) {
   box.innerHTML = '<p class="muted">Loading props…</p>';
   try {
     const { data, left } = await api(`/sports/${ev.sport_key}/events/${id}/odds`, { regions: $('region').value, markets: market, oddsFormat: 'american' });
-    status(`${left ?? '?'} requests left this month`);
+    status(`${left ?? '?'} requests left`);
     const byPlayer = Map.groupBy(bestLines(data, market), l => l.description);
     if (!byPlayer.size) return (box.innerHTML = '<p class="muted">No props posted for this game yet.</p>');
     box.innerHTML = '<p class="muted">Matching players to teams…</p>';
     await Promise.all([...byPlayer.keys()].filter(n => !espnPlayers.has(n)).map(async n =>
       espnPlayers.set(n, await findPlayer(ev.sport_key, n, teams).catch(() => null))));
     const sections = rankByTeam(byPlayer, teams, n => espnPlayers.get(n)?.team);
-    const side = l => (l ? `<span class="best">${fmt(l.price)}</span> ${esc(l.book)} · EV ${evTag(l.ev)}` : '<span class="muted">—</span>');
+    const side = l => (l ? `<div class="side">${chip(l)}${evTag(l.ev)}</div>` : dash);
     const row = (name, g, auto) => {
       const over = g.find(l => l.name === 'Over'), under = g.find(l => l.name === 'Under'), l = over ?? under;
-      return `<tr><td>${esc(name)}</td><td>${l.point}</td><td>${side(over)}</td><td>${side(under)}</td>
-        <td><button class="small" ${auto ? 'data-auto="1"' : ''} data-analyze="${esc(id)}" data-market="${market}" data-player="${esc(name)}"
+      return `<tr class="${over?.ev > 0 || under?.ev > 0 ? 'plus' : ''}"><td class="bet">${esc(name)}</td><td><b>${l.point}</b></td><td>${side(over)}</td><td>${side(under)}</td>
+        <td><button class="ghost" ${auto ? 'data-auto="1"' : ''} data-analyze="${esc(id)}" data-market="${market}" data-player="${esc(name)}"
           data-point="${l.point}" data-fair="${over?.fair ?? ''}">Analyze</button></td></tr>`;
     };
-    box.innerHTML = `<table><tr><th>Player</th><th>Line</th><th>Over</th><th>Under</th><th></th></tr>
+    box.innerHTML = `<div class="scroll"><table><tr><th>Player</th><th>Line</th><th>Over</th><th>Under</th><th></th></tr>
       ${sections.filter(([, ps]) => ps.length).map(([t, ps]) =>
-        `<tr><th colspan="5">${t ? `${esc(t)} <span class="muted">· top 3 auto-analyzed</span>` : 'Team not found'}</th></tr>` +
+        `<tr class="team-h"><th colspan="5">${t ? `${esc(t)}<span>top 3 auto-analyzed</span>` : 'Team not found'}</th></tr>` +
         ps.map((p, i) => p.lines.map((g, j) => row(p.name, g, t && i < 3 && j === 0)).join('')).join('')).join('')}
-      </table>`;
+      </table></div>`;
     box.querySelectorAll('button[data-auto]').forEach(analyze);
-  } catch (e) { box.innerHTML = `<p class="neg">${esc(e.message)}</p>`; }
+  } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 
 async function analyze(btn) {
   const { analyze: id, market, player, point } = btn.dataset;
   const ev = events.get(id), line = +point, fairOver = btn.dataset.fair ? +btn.dataset.fair : null;
+  const host = btn.closest('tr');
+  if (host.nextElementSibling?.classList.contains('analysis')) host.nextElementSibling.remove(); // retry after an error
   btn.disabled = true;
   const tr = document.createElement('tr');
   tr.className = 'analysis';
   tr.innerHTML = '<td colspan="5" class="muted">Pulling game logs…</td>';
-  btn.closest('tr').after(tr);
+  host.after(tr);
   try {
     const info = espnPlayers.get(player);
     if (!info) throw new Error(`Couldn't find ${player} on ESPN`);
@@ -166,21 +263,23 @@ async function analyze(btn) {
     const opp = sameTeam(info.team, ev.home_team) ? ev.away_team : sameTeam(info.team, ev.away_team) ? ev.home_team
       : [ev.home_team, ev.away_team].find(t => games.some(g => sameTeam(g.opp, t))); // team unknown: guess from log
     const vsOpp = opp ? games.filter(g => sameTeam(g.opp, opp)) : [];
-    const row = (label, gs) => {
+    const tile = (label, gs) => {
       const s = summarize(gs, line);
-      if (!s) return `<div>${label}: <span class="muted">no games</span></div>`;
-      const rate = s.over / s.n;
-      const cls = fairOver == null ? '' : rate > fairOver ? 'pos' : 'neg';
-      return `<div>${label}: avg <b>${s.avg.toFixed(1)}</b> · over ${line} in <span class="${cls}">${s.over}/${s.n} (${pct(rate)})</span></div>`;
+      if (!s) return `<div class="tile"><div class="tl">${label}</div><div class="tv">—</div><div class="muted">No games</div></div>`;
+      const rate = s.over / s.n, cls = fairOver == null ? '' : rate > fairOver ? 'pos' : 'neg';
+      return `<div class="tile"><div class="tl">${label}</div>
+        <div class="tv">${s.avg.toFixed(1)} <span>avg</span></div>
+        <div class="hit ${cls}">Over ${line} in ${s.over}/${s.n} · ${pct(rate)}</div>
+        <div class="bar" title="Hit rate${fairOver == null ? '' : ` vs market fair ${pct(fairOver)} (white tick)`}"><i class="${cls}" style="width:${rate * 100}%"></i>${fairOver == null ? '' : `<s style="left:${fairOver * 100}%"></s>`}</div></div>`;
     };
+    const form = (label, gs) => gs.length
+      ? `<div class="form"><span class="lbl">${label} (newest first)</span>${gs.map(g => `<span class="g ${g.value > line ? 'o' : 'u'}">${g.value}</span>`).join('')}</div>` : '';
     tr.firstElementChild.className = '';
-    tr.firstElementChild.innerHTML = `
-      ${row('Last 10 games', games.slice(0, 10))}
-      ${row('This + last season', games)}
-      ${row(opp ? `vs ${esc(opp)}` : 'vs opponent', vsOpp)}
-      ${vsOpp.length ? `<div class="muted">vs ${esc(opp)} game by game (newest first): ${vsOpp.map(g => g.value).join(', ')}</div>` : ''}
-      <div class="muted">Market's fair Over chance: ${fairOver == null ? '—' : pct(fairOver)}. Green hit rates beat it. Small samples, so treat this as a signal, not a guarantee.</div>`;
-  } catch (e) { tr.firstElementChild.innerHTML = `<span class="neg">${esc(e.message)}</span>`; btn.disabled = false; }
+    tr.firstElementChild.innerHTML = `<div class="tiles">
+        ${tile('Last 10', games.slice(0, 10))}${tile('This + last season', games)}${tile(opp ? `vs ${esc(opp)}` : 'vs opponent', vsOpp)}</div>
+      ${form('Last 10', games.slice(0, 10))}${form(`vs ${esc(opp ?? '')}`, vsOpp)}
+      <div class="note">White tick = market's fair Over chance${fairOver == null ? '' : ` (${pct(fairOver)})`}. Green beats it. Small samples: a signal, not a guarantee.</div>`;
+  } catch (e) { tr.firstElementChild.innerHTML = `<span class="err">${esc(e.message)}</span>`; btn.disabled = false; }
 }
 
 $('out').addEventListener('click', e => {
