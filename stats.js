@@ -46,15 +46,36 @@ async function getJson(url) {
   return r.json();
 }
 
-// This season + last season of games for a player, by name.
-export async function playerGames(sportKey, name, stats) {
-  const { path } = PROPS[sportKey];
-  const league = path.split('/')[1];
+// Feeds name teams differently ("LA Clippers" vs "Los Angeles Clippers"); nicknames are unique per league.
+export const sameTeam = (a, b) => !!a && !!b && a.split(' ').at(-1) === b.split(' ').at(-1);
+
+const bookCount = lines => lines.reduce((s, l) => s + l.all.length, 0);
+
+// Map(player -> prop lines) -> [[team, players]] for both teams then [null, unmatched].
+// Each player's lines are grouped by point, the one most books post (main line) first;
+// players are sorted by main line, biggest first: a bigger line means a bigger role in that stat.
+export function rankByTeam(byPlayer, teams, teamOf) {
+  const players = [...byPlayer].map(([name, ls]) => ({
+    name, team: teamOf(name),
+    lines: [...Map.groupBy(ls, l => l.point).values()].sort((a, b) => bookCount(b) - bookCount(a)),
+  }));
+  return [...teams, null].map(t => [t, players
+    .filter(p => (t ? sameTeam(t, p.team) : !teams.some(x => sameTeam(x, p.team))))
+    .sort((a, b) => b.lines[0][0].point - a.lines[0][0].point)]);
+}
+
+// ESPN {id, team} for a player name; prefers the same-name player on one of tonight's teams.
+export async function findPlayer(sportKey, name, teams) {
+  const league = PROPS[sportKey].path.split('/')[1];
   const s = await getJson(`${ESPN}/search?query=${encodeURIComponent(name)}&type=player&limit=5`);
-  // shortcut: takes the first same-league name match; two players with one name can mismatch.
-  const p = s.items?.find(i => i.league === league);
-  if (!p) throw new Error(`Couldn't find ${name} on ESPN`);
-  const url = `${ESPN}/sports/${path}/athletes/${p.id}/gamelog`;
+  const hits = (s.items ?? []).filter(i => i.league === league)
+    .map(i => ({ id: i.id, team: i.teamRelationships?.find(t => t.type === 'team')?.displayName ?? null }));
+  return hits.find(h => teams.some(t => sameTeam(t, h.team))) ?? hits[0] ?? null;
+}
+
+// This season + last season of games for an ESPN player id.
+export async function playerGames(sportKey, id, stats) {
+  const url = `${ESPN}/sports/${PROPS[sportKey].path}/athletes/${id}/gamelog`;
   const cur = await getJson(url);
   const season = +cur.filters?.find(f => f.name === 'season')?.value;
   const prev = season ? await getJson(`${url}?season=${season - 1}`).catch(() => null) : null;
