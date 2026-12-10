@@ -45,7 +45,7 @@
 
 <script type="module">
 import { bestLines, arbMargin, fmt, toAmerican } from './odds.js';
-import { PROPS, playerGames, summarize } from './stats.js';
+import { PROPS, findPlayer, playerGames, summarize, sameTeam, rankByTeam } from './stats.js';
 
 const API = 'https://api.the-odds-api.com/v4';
 const $ = id => document.getElementById(id);
@@ -119,22 +119,34 @@ function renderGame(ev, market) {
   </div>`;
 }
 
+const espnPlayers = new Map(); // odds-feed player name -> ESPN {id, team} or null
+
 async function loadProps(id) {
   const ev = events.get(id), market = $(`pm-${id}`).value, box = $(`pp-${id}`);
+  const teams = [ev.home_team, ev.away_team];
   box.innerHTML = '<p class="muted">Loading props…</p>';
   try {
     const { data, left } = await api(`/sports/${ev.sport_key}/events/${id}/odds`, { regions: $('region').value, markets: market, oddsFormat: 'american' });
     status(`${left ?? '?'} requests left this month`);
-    const rows = [...Map.groupBy(bestLines(data, market), l => `${l.description}|${l.point}`).values()];
-    if (!rows.length) return (box.innerHTML = '<p class="muted">No props posted for this game yet.</p>');
+    const byPlayer = Map.groupBy(bestLines(data, market), l => l.description);
+    if (!byPlayer.size) return (box.innerHTML = '<p class="muted">No props posted for this game yet.</p>');
+    box.innerHTML = '<p class="muted">Matching players to teams…</p>';
+    await Promise.all([...byPlayer.keys()].filter(n => !espnPlayers.has(n)).map(async n =>
+      espnPlayers.set(n, await findPlayer(ev.sport_key, n, teams).catch(() => null))));
+    const sections = rankByTeam(byPlayer, teams, n => espnPlayers.get(n)?.team);
     const side = l => (l ? `<span class="best">${fmt(l.price)}</span> ${esc(l.book)} · EV ${evTag(l.ev)}` : '<span class="muted">—</span>');
+    const row = (name, g, auto) => {
+      const over = g.find(l => l.name === 'Over'), under = g.find(l => l.name === 'Under'), l = over ?? under;
+      return `<tr><td>${esc(name)}</td><td>${l.point}</td><td>${side(over)}</td><td>${side(under)}</td>
+        <td><button class="small" ${auto ? 'data-auto="1"' : ''} data-analyze="${esc(id)}" data-market="${market}" data-player="${esc(name)}"
+          data-point="${l.point}" data-fair="${over?.fair ?? ''}">Analyze</button></td></tr>`;
+    };
     box.innerHTML = `<table><tr><th>Player</th><th>Line</th><th>Over</th><th>Under</th><th></th></tr>
-      ${rows.map(g => {
-        const over = g.find(l => l.name === 'Over'), under = g.find(l => l.name === 'Under'), l = over ?? under;
-        return `<tr><td>${esc(l.description)}</td><td>${l.point}</td><td>${side(over)}</td><td>${side(under)}</td>
-          <td><button class="small" data-analyze="${esc(id)}" data-market="${market}" data-player="${esc(l.description)}"
-            data-point="${l.point}" data-fair="${over?.fair ?? ''}">Analyze</button></td></tr>`;
-      }).join('')}</table>`;
+      ${sections.filter(([, ps]) => ps.length).map(([t, ps]) =>
+        `<tr><th colspan="5">${t ? `${esc(t)} <span class="muted">· top 3 auto-analyzed</span>` : 'Team not found'}</th></tr>` +
+        ps.map((p, i) => p.lines.map((g, j) => row(p.name, g, t && i < 3 && j === 0)).join('')).join('')).join('')}
+      </table>`;
+    box.querySelectorAll('button[data-auto]').forEach(analyze);
   } catch (e) { box.innerHTML = `<p class="neg">${esc(e.message)}</p>`; }
 }
 
@@ -147,11 +159,13 @@ async function analyze(btn) {
   tr.innerHTML = '<td colspan="5" class="muted">Pulling game logs…</td>';
   btn.closest('tr').after(tr);
   try {
-    const games = await playerGames(ev.sport_key, player, PROPS[ev.sport_key].markets[market][1]);
+    const info = espnPlayers.get(player);
+    if (!info) throw new Error(`Couldn't find ${player} on ESPN`);
+    const games = await playerGames(ev.sport_key, info.id, PROPS[ev.sport_key].markets[market][1]);
     if (!games.length) throw new Error(`No game log found for ${player}`);
-    // shortcut: a player traded mid-window can show both teams as past opponents; we take the first.
-    const opp = [ev.home_team, ev.away_team].find(t => games.some(g => g.opp === t));
-    const vsOpp = opp ? games.filter(g => g.opp === opp) : [];
+    const opp = sameTeam(info.team, ev.home_team) ? ev.away_team : sameTeam(info.team, ev.away_team) ? ev.home_team
+      : [ev.home_team, ev.away_team].find(t => games.some(g => sameTeam(g.opp, t))); // team unknown: guess from log
+    const vsOpp = opp ? games.filter(g => sameTeam(g.opp, opp)) : [];
     const row = (label, gs) => {
       const s = summarize(gs, line);
       if (!s) return `<div>${label}: <span class="muted">no games</span></div>`;

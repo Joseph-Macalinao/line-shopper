@@ -49,3 +49,22 @@ assert.deepEqual(gameValues(log, ['points', 'threePointFieldGoalsMade-threePoint
 assert.deepEqual(gameValues(log, ['rebounds']), []);
 assert.deepEqual(summarize(gameValues(log, ['points']), 25), { n: 2, avg: 25, over: 1 });
 console.log('fair/props/stats tests passed');
+
+import { sameTeam } from './stats.js';
+assert.ok(sameTeam('LA Clippers', 'Los Angeles Clippers'));
+assert.ok(!sameTeam('Los Angeles Lakers', 'Los Angeles Clippers'));
+assert.ok(!sameTeam(null, 'Minnesota Vikings'));
+console.log('team matching tests passed');
+
+// ranking: per team by main line (most books), alt lines kept, unknown team goes last
+import { rankByTeam } from './stats.js';
+const L = (name, point, books) => ({ description: name, name: 'Over', point, all: Array(books).fill({}) });
+const bp = new Map([
+  ['A1', [L('A1', 40.5, 1), L('A1', 60.5, 5)]], // main line 60.5 (5 books), alt 40.5
+  ['A2', [L('A2', 70.5, 3)]], ['B1', [L('B1', 20.5, 3)]], ['X', [L('X', 99.5, 3)]]]);
+const teamOf = n => ({ A1: 'LA Clippers', A2: 'LA Clippers', B1: 'Denver Nuggets' }[n] ?? null);
+const r = rankByTeam(bp, ['Los Angeles Clippers', 'Denver Nuggets'], teamOf);
+assert.deepEqual(r.map(([t, ps]) => [t, ps.map(p => p.name)]),
+  [['Los Angeles Clippers', ['A2', 'A1']], ['Denver Nuggets', ['B1']], [null, ['X']]]);
+assert.deepEqual(r[0][1][1].lines.map(g => g[0].point), [60.5, 40.5]);
+console.log('ranking tests passed');
