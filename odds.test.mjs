@@ -92,3 +92,29 @@ assert.ok(mn.votes.find(v => v.label === 'head-to-head').over);
 assert.match(mn.lean, /^Leans Over/);
 assert.equal(matchupNotes({ name: 'X Y', games: [], line: 1, opp: null, ranks: [], allows: 'x' }).lean, 'No clear lean');
 console.log('matchup tests passed');
+
+// game-winner model
+import { phi, parseStandings, parseSchedule, gameNotes } from './games.js';
+assert.ok(Math.abs(phi(0) - 0.5) < 1e-7);
+assert.ok(Math.abs(phi(1) - 0.841345) < 1e-6 && Math.abs(phi(-1.96) - 0.025) < 1e-3);
+const stE = (name, id, w, l, pf, pa, home, road) => ({ team: { displayName: name, id }, stats: [
+  { type: 'wins', value: w }, { type: 'losses', value: l }, { type: 'pointsfor', value: pf }, { type: 'pointsagainst', value: pa },
+  { type: 'total', displayValue: `${w}-${l}` }, { type: 'home', displayValue: home }, { type: 'road', displayValue: road }, { type: 'streak', displayValue: 'W2' }] });
+const tbl = parseStandings({ children: [{ standings: { entries: [stE('Denver Nuggets', '7', 15, 5, 2400, 2200, '9-1', '6-4')] } },
+  { standings: { entries: [stE('LA Clippers', '12', 8, 12, 2200, 2300, '5-5', '3-7'), stE('Empty Team', '1', 0, 0, 0, 0)] } }] });
+assert.equal(tbl.length, 2); // team with no games skipped
+const [den, lac] = tbl;
+assert.deepEqual([den.ppg, den.opp, den.net, den.netRank, lac.oppRank], [120, 110, 10, 1, 2]);
+const sched = parseSchedule({ events: [
+  { date: '2026-12-01T02:00Z', competitions: [{ status: { type: { completed: true } }, competitors: [
+    { homeAway: 'home', team: { displayName: 'Denver Nuggets' }, score: { value: 120 } }, { homeAway: 'away', team: { displayName: 'LA Clippers' }, score: { value: 100 } }] }] },
+  { date: '2026-12-20T02:00Z', competitions: [{ status: { type: { completed: false } }, competitors: [] }] }] }, 'Denver Nuggets');
+assert.deepEqual(sched, [{ date: '2026-12-01T02:00Z', opp: 'LA Clippers', home: true, pf: 120, pa: 100, won: true }]);
+// model: home proj (120+115)/2+1.25 = 118.75, away (110+110)/2-1.25 = 108.75 -> margin 10, P(win)=phi(10/12)~0.80
+const g = gameNotes({ sportKey: 'basketball_nba', H: den, A: lac, hSched: sched, aSched: [], when: new Date('2026-12-02T02:00Z'), market: { type: 'h2h', fair: 0.6 } });
+assert.match(g.lean, /^Value on Nuggets \(model 80% vs market 60%\)/);
+assert.ok(g.value);
+assert.match(g.notes.find(n => n.startsWith('This season')), /Nuggets are 1-0 vs Clippers \(avg margin \+20\.0\)/);
+assert.match(gameNotes({ sportKey: 'basketball_nba', H: den, A: lac, hSched: [], aSched: [], when: new Date(), market: { type: 'spreads', point: -14, fair: 0.5 } }).lean, /^Value on Clippers \+14/);
+assert.match(gameNotes({ sportKey: 'basketball_nba', H: den, A: lac, hSched: [], aSched: [], when: new Date(), market: { type: 'totals', point: 227.5, fair: 0.5 } }).lean, /^Model agrees/);
+console.log('game model tests passed');
