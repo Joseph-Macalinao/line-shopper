@@ -5,17 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Line Shopper</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 900px; margin: auto; padding: 1rem; background: #111; color: #eee; }
+  body { font-family: system-ui, sans-serif; max-width: 960px; margin: auto; padding: 1rem; background: #111; color: #eee; }
   input, select, button { font: inherit; padding: .4rem; margin: .2rem 0; background: #222; color: #eee; border: 1px solid #444; border-radius: 4px; }
   button { cursor: pointer; background: #2563eb; border: 0; }
+  button.small { padding: .15rem .5rem; font-size: .8rem; background: #374151; }
   .game { border: 1px solid #333; border-radius: 6px; padding: .6rem; margin: .8rem 0; }
   .game h3 { margin: 0 0 .4rem; font-size: 1rem; }
   table { width: 100%; border-collapse: collapse; font-size: .9rem; }
   td, th { text-align: left; padding: .25rem .4rem; border-top: 1px solid #2a2a2a; vertical-align: top; }
   .best { color: #4ade80; font-weight: bold; }
-  .others { color: #999; font-size: .8rem; }
+  .pos { color: #4ade80; font-weight: bold; }
+  .neg { color: #f87171; }
+  .others, .muted { color: #999; }
+  .others { font-size: .8rem; }
   .arb { background: #14532d; padding: .3rem .5rem; border-radius: 4px; margin-bottom: .4rem; }
-  .muted { color: #999; }
+  .props { margin-top: .6rem; }
+  .analysis td { background: #1a1a1a; font-size: .85rem; }
 </style>
 </head>
 <body>
@@ -35,15 +40,21 @@
   <button id="go">Get odds</button>
 </p>
 <p id="status" class="muted"></p>
+<p class="muted" style="font-size:.8rem">Fair = average no-vig price across books. EV = expected profit per $1 at the best price if the fair price is right. Positive EV is shown in green.</p>
 <div id="out"></div>
 
 <script type="module">
-import { bestLines, arbMargin, impliedProb, fmt } from './odds.js';
+import { bestLines, arbMargin, fmt, toAmerican } from './odds.js';
+import { PROPS, playerGames, summarize } from './stats.js';
 
 const API = 'https://api.the-odds-api.com/v4';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const status = t => ($('status').textContent = t);
+const pct = p => `${(p * 100).toFixed(1)}%`;
+const evTag = ev => (ev == null ? '<span class="muted">—</span>' : `<span class="${ev > 0 ? 'pos' : 'neg'}">${ev > 0 ? '+' : ''}${(ev * 100).toFixed(1)}%</span>`);
+const fairTag = p => (p == null ? '<span class="muted">—</span>' : `${fmt(toAmerican(p))} <span class="muted">(${pct(p)})</span>`);
+const events = new Map(); // event id -> event, for props and analysis
 
 $('key').value = localStorage.getItem('oddsKey') || '';
 $('region').value = localStorage.getItem('region') || 'us';
@@ -51,9 +62,11 @@ $('region').value = localStorage.getItem('region') || 'us';
 async function api(path, params = {}) {
   const q = new URLSearchParams({ apiKey: $('key').value.trim(), ...params });
   const r = await fetch(`${API}${path}?${q}`);
-  if (!r.ok) throw new Error(r.status === 401 ? 'Invalid API key' : r.status === 429 ? 'Out of requests this month' : `API error ${r.status}`);
-  const left = r.headers.get('x-requests-remaining');
-  return { data: await r.json(), left };
+  if (!r.ok) {
+    const msg = (await r.json().catch(() => ({}))).message;
+    throw new Error(r.status === 401 ? 'Invalid API key' : r.status === 429 ? 'Out of requests this month' : msg || `API error ${r.status}`);
+  }
+  return { data: await r.json(), left: r.headers.get('x-requests-remaining') };
 }
 
 async function loadSports() {
@@ -77,6 +90,8 @@ async function loadOdds() {
   try {
     const { data, left } = await api(`/sports/${sport}/odds`, { regions: region, markets: market, oddsFormat: 'american' });
     status(`${data.length} games · ${left ?? '?'} requests left this month`);
+    events.clear();
+    data.forEach(ev => events.set(ev.id, ev));
     $('out').innerHTML = data.map(ev => renderGame(ev, market)).join('') || '<p>No games listed right now.</p>';
   } catch (e) { status(e.message); }
 }
@@ -86,19 +101,80 @@ function renderGame(ev, market) {
   if (!lines.length) return '';
   const arb = market === 'h2h' ? arbMargin(lines) : -1;
   const when = new Date(ev.commence_time).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const props = PROPS[ev.sport_key];
   return `<div class="game">
     <h3>${esc(ev.away_team)} @ ${esc(ev.home_team)} <span class="muted">· ${when}</span></h3>
     ${arb > 0 ? `<div class="arb">Arbitrage: betting every side at its best price locks in ${(arb * 100).toFixed(2)}%</div>` : ''}
-    <table><tr><th>Bet</th><th>Best</th><th>Book</th><th>Implied</th><th>Other books</th></tr>
+    <table><tr><th>Bet</th><th>Best</th><th>Book</th><th>Fair</th><th>EV</th><th>Other books</th></tr>
     ${lines.map(l => `<tr>
       <td>${esc(l.name)}${l.point != null ? ' ' + (l.point > 0 ? '+' : '') + l.point : ''}</td>
       <td class="best">${fmt(l.price)}</td><td>${esc(l.book)}</td>
-      <td>${(impliedProb(l.price) * 100).toFixed(1)}%</td>
+      <td>${fairTag(l.fair)}</td><td>${evTag(l.ev)}</td>
       <td class="others">${l.all.slice(1).map(o => `${esc(o.book)} ${fmt(o.price)}`).join(' · ')}</td>
     </tr>`).join('')}
-    </table></div>`;
+    </table>
+    ${props ? `<div class="props">
+      <select id="pm-${esc(ev.id)}">${Object.entries(props.markets).map(([k, [label]]) => `<option value="${k}">${label}</option>`).join('')}</select>
+      <button class="small" data-props="${esc(ev.id)}">Load player props (1 request)</button>
+      <div id="pp-${esc(ev.id)}"></div></div>` : ''}
+  </div>`;
 }
 
+async function loadProps(id) {
+  const ev = events.get(id), market = $(`pm-${id}`).value, box = $(`pp-${id}`);
+  box.innerHTML = '<p class="muted">Loading props…</p>';
+  try {
+    const { data, left } = await api(`/sports/${ev.sport_key}/events/${id}/odds`, { regions: $('region').value, markets: market, oddsFormat: 'american' });
+    status(`${left ?? '?'} requests left this month`);
+    const rows = [...Map.groupBy(bestLines(data, market), l => `${l.description}|${l.point}`).values()];
+    if (!rows.length) return (box.innerHTML = '<p class="muted">No props posted for this game yet.</p>');
+    const side = l => (l ? `<span class="best">${fmt(l.price)}</span> ${esc(l.book)} · EV ${evTag(l.ev)}` : '<span class="muted">—</span>');
+    box.innerHTML = `<table><tr><th>Player</th><th>Line</th><th>Over</th><th>Under</th><th></th></tr>
+      ${rows.map(g => {
+        const over = g.find(l => l.name === 'Over'), under = g.find(l => l.name === 'Under'), l = over ?? under;
+        return `<tr><td>${esc(l.description)}</td><td>${l.point}</td><td>${side(over)}</td><td>${side(under)}</td>
+          <td><button class="small" data-analyze="${esc(id)}" data-market="${market}" data-player="${esc(l.description)}"
+            data-point="${l.point}" data-fair="${over?.fair ?? ''}">Analyze</button></td></tr>`;
+      }).join('')}</table>`;
+  } catch (e) { box.innerHTML = `<p class="neg">${esc(e.message)}</p>`; }
+}
+
+async function analyze(btn) {
+  const { analyze: id, market, player, point } = btn.dataset;
+  const ev = events.get(id), line = +point, fairOver = btn.dataset.fair ? +btn.dataset.fair : null;
+  btn.disabled = true;
+  const tr = document.createElement('tr');
+  tr.className = 'analysis';
+  tr.innerHTML = '<td colspan="5" class="muted">Pulling game logs…</td>';
+  btn.closest('tr').after(tr);
+  try {
+    const games = await playerGames(ev.sport_key, player, PROPS[ev.sport_key].markets[market][1]);
+    if (!games.length) throw new Error(`No game log found for ${player}`);
+    // shortcut: a player traded mid-window can show both teams as past opponents; we take the first.
+    const opp = [ev.home_team, ev.away_team].find(t => games.some(g => g.opp === t));
+    const vsOpp = opp ? games.filter(g => g.opp === opp) : [];
+    const row = (label, gs) => {
+      const s = summarize(gs, line);
+      if (!s) return `<div>${label}: <span class="muted">no games</span></div>`;
+      const rate = s.over / s.n;
+      const cls = fairOver == null ? '' : rate > fairOver ? 'pos' : 'neg';
+      return `<div>${label}: avg <b>${s.avg.toFixed(1)}</b> · over ${line} in <span class="${cls}">${s.over}/${s.n} (${pct(rate)})</span></div>`;
+    };
+    tr.firstElementChild.className = '';
+    tr.firstElementChild.innerHTML = `
+      ${row('Last 10 games', games.slice(0, 10))}
+      ${row('This + last season', games)}
+      ${row(opp ? `vs ${esc(opp)}` : 'vs opponent', vsOpp)}
+      ${vsOpp.length ? `<div class="muted">vs ${esc(opp)} game by game (newest first): ${vsOpp.map(g => g.value).join(', ')}</div>` : ''}
+      <div class="muted">Market's fair Over chance: ${fairOver == null ? '—' : pct(fairOver)}. Green hit rates beat it. Small samples, so treat this as a signal, not a guarantee.</div>`;
+  } catch (e) { tr.firstElementChild.innerHTML = `<span class="neg">${esc(e.message)}</span>`; btn.disabled = false; }
+}
+
+$('out').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (b?.dataset.props) loadProps(b.dataset.props);
+  if (b?.dataset.analyze) analyze(b);
+});
 $('key').addEventListener('change', loadSports);
 $('go').addEventListener('click', loadOdds);
 loadSports();
