@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Line Shopper</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 900px; margin: auto; padding: 1rem; background: #111; color: #eee; }
+  input, select, button { font: inherit; padding: .4rem; margin: .2rem 0; background: #222; color: #eee; border: 1px solid #444; border-radius: 4px; }
+  button { cursor: pointer; background: #2563eb; border: 0; }
+  .game { border: 1px solid #333; border-radius: 6px; padding: .6rem; margin: .8rem 0; }
+  .game h3 { margin: 0 0 .4rem; font-size: 1rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  td, th { text-align: left; padding: .25rem .4rem; border-top: 1px solid #2a2a2a; vertical-align: top; }
+  .best { color: #4ade80; font-weight: bold; }
+  .others { color: #999; font-size: .8rem; }
+  .arb { background: #14532d; padding: .3rem .5rem; border-radius: 4px; margin-bottom: .4rem; }
+  .muted { color: #999; }
+</style>
+</head>
+<body>
+<h1>Line Shopper</h1>
+<p>
+  <label>API key <input id="key" type="password" placeholder="the-odds-api.com key" size="34"></label>
+  <label>Region <select id="region">
+    <option value="us">US</option><option value="us2">US (more books)</option>
+    <option value="uk">UK</option><option value="eu">EU</option><option value="au">AU</option>
+  </select></label>
+</p>
+<p>
+  <label>Sport <select id="sport"><option value="">Enter key to load sports</option></select></label>
+  <label>Market <select id="market">
+    <option value="h2h">Moneyline</option><option value="spreads">Spread</option><option value="totals">Total</option>
+  </select></label>
+  <button id="go">Get odds</button>
+</p>
+<p id="status" class="muted"></p>
+<div id="out"></div>
+
+<script type="module">
+import { bestLines, arbMargin, impliedProb, fmt } from './odds.js';
+
+const API = 'https://api.the-odds-api.com/v4';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const status = t => ($('status').textContent = t);
+
+$('key').value = localStorage.getItem('oddsKey') || '';
+$('region').value = localStorage.getItem('region') || 'us';
+
+async function api(path, params = {}) {
+  const q = new URLSearchParams({ apiKey: $('key').value.trim(), ...params });
+  const r = await fetch(`${API}${path}?${q}`);
+  if (!r.ok) throw new Error(r.status === 401 ? 'Invalid API key' : r.status === 429 ? 'Out of requests this month' : `API error ${r.status}`);
+  const left = r.headers.get('x-requests-remaining');
+  return { data: await r.json(), left };
+}
+
+async function loadSports() {
+  if (!$('key').value.trim()) return;
+  localStorage.setItem('oddsKey', $('key').value.trim());
+  try {
+    const { data } = await api('/sports'); // free: doesn't use quota
+    $('sport').innerHTML = data.filter(s => !s.has_outrights)
+      .map(s => `<option value="${esc(s.key)}">${esc(s.group)} — ${esc(s.title)}</option>`).join('');
+    $('sport').value = localStorage.getItem('sport') || data[0]?.key;
+    status('');
+  } catch (e) { status(e.message); }
+}
+
+async function loadOdds() {
+  const sport = $('sport').value, market = $('market').value, region = $('region').value;
+  if (!sport) return status('Pick a sport first');
+  localStorage.setItem('sport', sport);
+  localStorage.setItem('region', region);
+  status('Loading…');
+  try {
+    const { data, left } = await api(`/sports/${sport}/odds`, { regions: region, markets: market, oddsFormat: 'american' });
+    status(`${data.length} games · ${left ?? '?'} requests left this month`);
+    $('out').innerHTML = data.map(ev => renderGame(ev, market)).join('') || '<p>No games listed right now.</p>';
+  } catch (e) { status(e.message); }
+}
+
+function renderGame(ev, market) {
+  const lines = bestLines(ev, market);
+  if (!lines.length) return '';
+  const arb = market === 'h2h' ? arbMargin(lines) : -1;
+  const when = new Date(ev.commence_time).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return `<div class="game">
+    <h3>${esc(ev.away_team)} @ ${esc(ev.home_team)} <span class="muted">· ${when}</span></h3>
+    ${arb > 0 ? `<div class="arb">Arbitrage: betting every side at its best price locks in ${(arb * 100).toFixed(2)}%</div>` : ''}
+    <table><tr><th>Bet</th><th>Best</th><th>Book</th><th>Implied</th><th>Other books</th></tr>
+    ${lines.map(l => `<tr>
+      <td>${esc(l.name)}${l.point != null ? ' ' + (l.point > 0 ? '+' : '') + l.point : ''}</td>
+      <td class="best">${fmt(l.price)}</td><td>${esc(l.book)}</td>
+      <td>${(impliedProb(l.price) * 100).toFixed(1)}%</td>
+      <td class="others">${l.all.slice(1).map(o => `${esc(o.book)} ${fmt(o.price)}`).join(' · ')}</td>
+    </tr>`).join('')}
+    </table></div>`;
+}
+
+$('key').addEventListener('change', loadSports);
+$('go').addEventListener('click', loadOdds);
+loadSports();
+</script>
+</body>
+</html>
