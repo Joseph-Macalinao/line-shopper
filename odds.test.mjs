@@ -68,3 +68,27 @@ assert.deepEqual(r.map(([t, ps]) => [t, ps.map(p => p.name)]),
   [['Los Angeles Clippers', ['A2', 'A1']], ['Denver Nuggets', ['B1']], [null, ['X']]]);
 assert.deepEqual(r[0][1][1].lines.map(g => g[0].point), [60.5, 40.5]);
 console.log('ranking tests passed');
+
+// defense ranks + matchup notes
+import { defenseRanks, matchupNotes } from './stats.js';
+const team = (name, allowed, gp) => ({ team: { displayName: name }, categories: [
+  { name: 'general', displayName: 'Own General', values: [gp] },
+  { name: 'receiving', displayName: 'Own Receiving', values: [999] },
+  { name: 'receiving', displayName: 'Opponent Receiving', values: [allowed] }] });
+const bt = { categories: [{ name: 'general', names: ['gamesPlayed'] }, { name: 'general' }, { name: 'receiving', names: ['receptions'] }],
+  teams: [team('Team A', 260, 13), team('Team B', 130, 13), team('Team C', 195, 13)] };
+const rk = defenseRanks(bt, ['receiving', 'receptions', true]);
+assert.deepEqual(rk.map(r => [r.team, r.value, r.rank]), [['Team B', 10, 1], ['Team C', 15, 2], ['Team A', 20, 3]]);
+assert.deepEqual(defenseRanks(bt, ['receiving', 'nope']), []);
+// tonight vs soft Team A; player does well vs soft (A), badly vs tough (B)
+const gm = (opp, value, d) => ({ opp, value, date: `2026-11-${String(d).padStart(2, '0')}` });
+const games = [gm('Team A', 9, 20), gm('Team B', 3, 19), gm('Team A', 8, 18), gm('Team B', 4, 17), gm('Team A', 7, 16),
+  gm('Team B', 2, 15), gm('Team C', 5, 14), gm('Team A', 9, 13), gm('Team B', 3, 12), gm('Team C', 6, 11)];
+const mn = matchupNotes({ name: 'Marvin Harrison Jr.', games, line: 5.5, opp: 'Team A', ranks: rk, allows: 'receptions' });
+assert.match(mn.notes[0], /allow 20\.0 receptions per game \(3rd fewest of 3\), a soft matchup/);
+assert.match(mn.notes[1], /Harrison averages 3\.0 .* 8\.3/);
+assert.ok(mn.votes.find(v => v.label === 'vs soft defenses').over);
+assert.ok(mn.votes.find(v => v.label === 'head-to-head').over);
+assert.match(mn.lean, /^Leans Over/);
+assert.equal(matchupNotes({ name: 'X Y', games: [], line: 1, opp: null, ranks: [], allows: 'x' }).lean, 'No clear lean');
+console.log('matchup tests passed');
