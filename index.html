@@ -98,6 +98,11 @@
   .form .lbl { width: 100%; }
   .g { min-width: 30px; text-align: center; padding: .12rem .3rem; border-radius: 5px; font-weight: 700; font-size: .74rem; }
   .g.o { background: var(--green-bg); color: var(--green); } .g.u { background: var(--red-bg); color: var(--red); }
+  .gread { margin: .8rem 1rem 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: .55rem .8rem; }
+  .gread summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; }
+  .gread summary .muted { font-size: .72rem; }
+  .gread ul { margin: .5rem 0 0; padding-left: 1.1rem; font-size: .84rem; }
+  .gread li { margin: .2rem 0; }
   .read { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: .7rem .9rem; margin-bottom: .6rem; }
   .lean { font-weight: 800; font-size: .95rem; }
   .read ul { margin: .4rem 0 0; padding-left: 1.1rem; font-size: .84rem; }
@@ -145,6 +150,7 @@
 
 <script type="module">
 import { bestLines, arbMargin, fmt, toAmerican } from './odds.js';
+import { standings, schedule, gameNotes } from './games.js';
 import { PROPS, findPlayer, playerGames, summarize, sameTeam, rankByTeam, teamDefense, defenseRanks, matchupNotes } from './stats.js';
 
 const API = 'https://api.the-odds-api.com/v4';
@@ -196,6 +202,7 @@ async function loadOdds() {
     mainMarket = market;
     data.forEach(ev => events.set(ev.id, ev));
     $('out').innerHTML = data.map(ev => renderGame(ev, market)).join('') || '<div class="empty">No games listed right now.</div>';
+    data.forEach(analyzeGame);
   } catch (e) { status(e.message); }
 }
 
@@ -207,6 +214,7 @@ function renderGame(ev, market) {
   const props = PROPS[ev.sport_key];
   return `<article class="game">
     <div class="ghead"><div class="teams">${esc(ev.away_team)}<span class="at">@</span>${esc(ev.home_team)}</div><div class="when">${when}</div></div>
+    ${props ? `<details class="gread" id="gr-${esc(ev.id)}"><summary><span class="muted">Analyzing matchup…</span></summary></details>` : ''}
     ${arb > 0 ? `<div class="arb">⚡ Arbitrage: betting every side at its best price locks in ${(arb * 100).toFixed(2)}%</div>` : ''}
     <div class="scroll"><table><tr><th>Bet</th><th>Best</th><th>Fair</th><th>EV</th><th class="ob">Other books</th></tr>
     ${lines.map(l => `<tr class="${l.ev > 0 ? 'plus' : ''}">
@@ -297,22 +305,47 @@ async function analyze(btn) {
   } catch (e) { tr.firstElementChild.innerHTML = `<span class="err">${esc(e.message)}</span>`; btn.disabled = false; }
 }
 
+// Line most books post (the main line) among candidates.
+const mainLine = ls => [...ls].sort((a, b) => b.all.length - a.all.length)[0];
+
+// The loaded market's home-side (or Over) line, for the game model to compare against.
+function modelMarket(ev) {
+  const ls = bestLines(ev, mainMarket);
+  const l = mainMarket === 'totals' ? mainLine(ls.filter(x => x.name === 'Over')) : mainLine(ls.filter(x => x.name === ev.home_team));
+  return l ? { type: mainMarket, point: l.point, fair: l.fair } : null;
+}
+
+async function analyzeGame(ev) {
+  const box = $(`gr-${ev.id}`);
+  if (!box) return;
+  try {
+    const table = await standings(ev.sport_key);
+    const H = table.find(t => sameTeam(t.team, ev.home_team)), A = table.find(t => sameTeam(t.team, ev.away_team));
+    if (!H || !A) throw new Error('teams not in standings yet');
+    const [hSched, aSched] = await Promise.all([schedule(ev.sport_key, H), schedule(ev.sport_key, A)]);
+    const g = gameNotes({ sportKey: ev.sport_key, H, A, hSched, aSched, when: new Date(ev.commence_time), market: modelMarket(ev) });
+    box.innerHTML = `<summary><span class="lean ${g.value ? 'pos' : ''}">${esc(g.lean)}</span><span class="muted">matchup read</span></summary>
+      <ul>${g.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>
+      ${g.votes.length ? `<div class="votes">${g.votes.map(v => `<span>▲ ${esc(v.team)}: ${v.label}</span>`).join('')}</div>` : ''}
+      <div class="note">Model = season point differential + home edge. Ignores injuries and lineup news, so check those before betting.</div>`;
+  } catch (e) { box.innerHTML = `<summary class="err">Matchup read unavailable: ${esc(e.message)}</summary>`; }
+}
+
 // One line on the game itself from the odds already loaded (no extra request).
 function gameContext(ev, espnTeam) {
   const mine = [ev.home_team, ev.away_team].find(t => sameTeam(t, espnTeam));
   if (!mine) return null;
   const nick = mine.split(' ').at(-1);
-  const main = ls => ls.sort((a, b) => b.all.length - a.all.length)[0]; // line most books post
   const ls = bestLines(ev, mainMarket);
   if (mainMarket === 'h2h') {
     const l = ls.find(x => x.name === mine);
     return l?.fair == null ? null : `The ${nick} are ${l.fair >= 0.5 ? 'favorites' : 'underdogs'} tonight (${pct(l.fair)} to win by fair odds).`;
   }
   if (mainMarket === 'spreads') {
-    const l = main(ls.filter(x => x.name === mine));
+    const l = mainLine(ls.filter(x => x.name === mine));
     return l && `The ${nick} are ${l.point < 0 ? `favored by ${-l.point}` : `${l.point}-point underdogs`}${Math.abs(l.point) >= 10 ? ': blowout risk could cut starters\' minutes' : ''}.`;
   }
-  const l = main(ls.filter(x => x.name === 'Over'));
+  const l = mainLine(ls.filter(x => x.name === 'Over'));
   return l && `The game total is ${l.point}.`;
 }
 

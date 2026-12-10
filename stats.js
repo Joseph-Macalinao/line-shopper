@@ -3,14 +3,15 @@ const ESPN = 'https://site.web.api.espn.com/apis/common/v3';
 
 // Prop market -> [label, ESPN gamelog stats to sum, [team-stats category, stat, divide by games?], what the defense allows].
 export const PROPS = {
-  basketball_nba: { path: 'basketball/nba', markets: {
+  // hfa: home edge in points; sd/sdTotal: typical miss of a margin/total projection (for win and cover chances).
+  basketball_nba: { path: 'basketball/nba', hfa: 2.5, sd: 12, sdTotal: 18, markets: {
     player_points: ['Points', ['points'], ['offensive', 'avgPoints'], 'points'],
     player_rebounds: ['Rebounds', ['totalRebounds'], ['general', 'avgRebounds'], 'rebounds'],
     player_assists: ['Assists', ['assists'], ['offensive', 'avgAssists'], 'assists'],
     player_threes: ['3-pointers made', ['threePointFieldGoalsMade-threePointFieldGoalsAttempted'], ['offensive', 'avgThreePointFieldGoalsMade'], '3-pointers'],
     player_points_rebounds_assists: ['Pts+Reb+Ast', ['points', 'totalRebounds', 'assists'], ['offensive', 'avgPoints'], 'points'],
   } },
-  americanfootball_nfl: { path: 'football/nfl', markets: {
+  americanfootball_nfl: { path: 'football/nfl', hfa: 1.5, sd: 13.5, sdTotal: 13, markets: {
     player_pass_yds: ['Passing yards', ['passingYards'], ['passing', 'netPassingYardsPerGame'], 'passing yards'],
     player_pass_tds: ['Passing TDs', ['passingTouchdowns'], ['passing', 'passingTouchdowns', true], 'passing TDs'],
     player_rush_yds: ['Rushing yards', ['rushingYards'], ['rushing', 'rushingYardsPerGame'], 'rushing yards'],
@@ -40,7 +41,7 @@ export const summarize = (games, line) => games.length
   ? { n: games.length, avg: games.reduce((s, g) => s + g.value, 0) / games.length, over: games.filter(g => g.value > line).length }
   : null;
 
-async function getJson(url) {
+export async function getJson(url) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`ESPN error ${r.status}`);
   return r.json();
